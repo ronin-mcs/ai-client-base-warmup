@@ -5,3 +5,6 @@ __pycache__/
 .venv/
 .env
 app.db
+*.pdf
+endpoints.md
+ARCHITECTURE_SPEC.md
