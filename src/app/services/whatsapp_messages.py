@@ -48,9 +48,14 @@ def advance_warmup_after_successful_send(
             warmup.campaign_id,
         )
 
-        if not db_adapter.has_active_warmups(warmup.campaign_id):
-            db_adapter.mark_campaign_completed(warmup.campaign)
-            logger.info("campaign_completed campaign_id=%s", warmup.campaign_id)
+    if not db_adapter.has_active_warmups(warmup.campaign_id):
+        campaign_completed = db_adapter.mark_campaign_completed(warmup.campaign)
+        if campaign_completed:
+            db_adapter.create_campaign_completed_notification(warmup.campaign)
+            logger.info(
+                "campaign_completed campaign_id=%s notification_created=true",
+                warmup.campaign_id,
+            )
 
     db_adapter.release_warmup_processing(
         warmup=warmup,

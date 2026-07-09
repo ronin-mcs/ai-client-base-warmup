@@ -10,6 +10,8 @@ from app.models import (
     CampaignStatus,
     Message,
     MessageDirection,
+    Notification,
+    NotificationType,
     OutboxMessageQueue,
     OutboxMessageStatus,
     Touch,
@@ -122,9 +124,24 @@ class WhatsappMessageDbAdapter:
         )
         return active_warmup_id is not None
 
-    def mark_campaign_completed(self, campaign: Campaign) -> None:
+    def mark_campaign_completed(self, campaign: Campaign) -> bool:
         if campaign.status == CampaignStatus.RUNNING:
             campaign.status = CampaignStatus.COMPLETED
+            return True
+        return False
+
+    def create_campaign_completed_notification(self, campaign: Campaign) -> Notification:
+        title = "Campaign completed"
+        message = f'Campaign "{campaign.name}" completed'
+        notification = Notification(
+            type=NotificationType.CAMPAIGN_COMPLETED,
+            title=title,
+            message=message,
+            payload_json=json.dumps({"campaign_id": campaign.id}),
+            campaign_id=campaign.id,
+        )
+        self.db.add(notification)
+        return notification
 
     def flush(self) -> None:
         self.db.flush()

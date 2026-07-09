@@ -43,6 +43,15 @@ class CampaignStatus(StrEnum):
     COMPLETED = "completed"
 
 
+class NotificationStatus(StrEnum):
+    UNREAD = "unread"
+    READ = "read"
+
+
+class NotificationType(StrEnum):
+    CAMPAIGN_COMPLETED = "campaign_completed"
+
+
 class WarmupProcessingStatus(StrEnum):
     IDLE = "idle"
     QUEUED = "queued"
@@ -245,6 +254,28 @@ class Job(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        Index("ix_notifications_status_created", "status", "created_at"),
+        Index("ix_notifications_type_created", "type", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[NotificationType] = mapped_column(Enum(NotificationType), index=True)
+    status: Mapped[NotificationStatus] = mapped_column(
+        Enum(NotificationStatus),
+        default=NotificationStatus.UNREAD,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(255))
+    message: Mapped[str] = mapped_column(Text)
+    payload_json: Mapped[str | None] = mapped_column(Text)
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class OutboxMessageQueue(Base):

@@ -890,3 +890,66 @@ Success response:
 ```
 
 Если job уже `completed`, `failed` или `cancelled`.
+
+## GET /api/v1/notifications
+
+Возвращает уведомления для админского фронта.
+
+Query params:
+
+```text
+status  optional: unread / read
+limit   optional: 1..200, default 50
+```
+
+Пример:
+
+```http
+GET /api/v1/notifications?status=unread
+```
+
+Success response:
+
+```json
+[
+  {
+    "id": 1,
+    "type": "campaign_completed",
+    "status": "unread",
+    "title": "Campaign completed",
+    "message": "Campaign \"July base\" completed",
+    "payload_json": "{\"campaign_id\": 12}",
+    "campaign_id": 12,
+    "created_at": "2026-07-09T12:00:00",
+    "read_at": null
+  }
+]
+```
+
+## POST /api/v1/notifications/{notification_id}/read
+
+Помечает уведомление прочитанным.
+
+Success response:
+
+```json
+{
+  "id": 1,
+  "type": "campaign_completed",
+  "status": "read",
+  "title": "Campaign completed",
+  "message": "Campaign \"July base\" completed",
+  "payload_json": "{\"campaign_id\": 12}",
+  "campaign_id": 12,
+  "created_at": "2026-07-09T12:00:00",
+  "read_at": "2026-07-09T12:01:00"
+}
+```
+
+Ошибки:
+
+```text
+404 Not Found
+```
+
+Если notification не найден.

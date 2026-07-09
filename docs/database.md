@@ -510,3 +510,23 @@ outbox_message_queue.sent_at
 ```
 
 `messages.external_message_id` заполняется best-effort после отправки в WhatsApp. Если этот update упал, сообщение всё равно считается отправленным, а внешний id можно будет восстановить отдельным recovery-механизмом позже, если provider даст такую возможность.
+
+## notifications
+
+Уведомления для админского фронта.
+
+Поля:
+
+```text
+id            primary key
+type          enum: campaign_completed, index
+status        enum: unread / read, index
+title         string
+message       text
+payload_json  text, nullable
+campaign_id   foreign key → campaigns.id, nullable, index
+created_at    datetime, index
+read_at       datetime, nullable
+```
+
+Сейчас используется для события `campaign_completed`: когда worker завершает campaign, он создаёт unread notification. Frontend может периодически читать `GET /api/v1/notifications?status=unread` и показывать уведомления.

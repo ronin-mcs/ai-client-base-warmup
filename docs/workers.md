@@ -318,6 +318,7 @@ process_warmup_touch.delay(warmup.id, processing_token)
    - очищает warmup.next_touch_at
 6. Если после этого в campaign не осталось active warmups:
    - campaign.status = completed
+   - создаётся notifications(type=campaign_completed, status=unread)
 7. Делает flush
 8. Вызывает WhatsAppAdapter.send_message(...)
 9. Делает commit
