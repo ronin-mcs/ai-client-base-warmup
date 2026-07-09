@@ -1,0 +1,268 @@
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+class MessageDirection(StrEnum):
+    INCOMING = "incoming"
+    OUTGOING = "outgoing"
+
+
+class JobStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class JobType(StrEnum):
+    CLIENT_CSV_IMPORT = "client_csv_import"
+
+
+class OutboxMessageType(StrEnum):
+    WHATSAPP_MESSAGE = "whatsapp_message"
+
+
+class OutboxMessageStatus(StrEnum):
+    PENDING = "pending"
+    SENDING = "sending"
+    SENT = "sent"
+    FAILED = "failed"
+
+
+class CampaignStatus(StrEnum):
+    DRAFT = "draft"
+    RUNNING = "running"
+    PAUSED = "paused"
+    STOPPED = "stopped"
+    COMPLETED = "completed"
+
+
+class WarmupProcessingStatus(StrEnum):
+    IDLE = "idle"
+    QUEUED = "queued"
+    PROCESSING = "processing"
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+
+    offers: Mapped[list["Offer"]] = relationship(back_populates="category")
+
+
+class Offer(Base):
+    __tablename__ = "offers"
+    __table_args__ = (
+        UniqueConstraint("category_id", "name", name="uq_offers_category_name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    script: Mapped[str | None] = mapped_column(Text)
+    active_script_version_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    category: Mapped["Category"] = relationship(back_populates="offers")
+    script_versions: Mapped[list["OfferScriptVersion"]] = relationship(back_populates="offer", cascade="all, delete-orphan")
+    touches: Mapped[list["Touch"]] = relationship(back_populates="offer", cascade="all, delete-orphan")
+    warmups: Mapped[list["Warmup"]] = relationship(back_populates="offer")
+    campaigns: Mapped[list["Campaign"]] = relationship(back_populates="offer")
+
+
+class OfferScriptVersion(Base):
+    __tablename__ = "offer_script_versions"
+    __table_args__ = (
+        UniqueConstraint("offer_id", "version", name="uq_offer_script_versions_offer_version"),
+        Index("ix_offer_script_versions_offer_active", "offer_id", "is_active"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    script: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    offer: Mapped["Offer"] = relationship(back_populates="script_versions")
+
+
+class Touch(Base):
+    __tablename__ = "touches"
+    __table_args__ = (
+        UniqueConstraint("offer_id", "order_number", name="uq_touches_offer_order"),
+        Index("ix_touches_offer_order", "offer_id", "order_number"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"), index=True)
+    prompt: Mapped[str] = mapped_column(Text)
+    order_number: Mapped[int] = mapped_column(Integer)
+    delay_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    offer: Mapped["Offer"] = relationship(back_populates="touches")
+    warmups: Mapped[list["Warmup"]] = relationship(back_populates="next_touch")
+
+
+class Agent(Base):
+    __tablename__ = "agents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    tone: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    client_approach: Mapped[str | None] = mapped_column(Text)
+
+    warmups: Mapped[list["Warmup"]] = relationship(back_populates="agent")
+
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+    __table_args__ = (
+        Index("ix_campaigns_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"), index=True)
+    status: Mapped[CampaignStatus] = mapped_column(
+        Enum(CampaignStatus),
+        default=CampaignStatus.DRAFT,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    offer: Mapped["Offer"] = relationship(back_populates="campaigns")
+    warmups: Mapped[list["Warmup"]] = relationship(back_populates="campaign")
+
+
+class Client(Base):
+    __tablename__ = "clients"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(255))
+    phone_encrypted: Mapped[str] = mapped_column(Text)
+    phone_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    phone_region: Mapped[str | None] = mapped_column(String(8))
+    phone_timezone: Mapped[str | None] = mapped_column(String(255))
+    chat_id: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    warmups: Mapped[list["Warmup"]] = relationship(back_populates="client")
+    messages: Mapped[list["Message"]] = relationship(back_populates="client")
+
+
+class Warmup(Base):
+    __tablename__ = "warmups"
+    __table_args__ = (
+        UniqueConstraint("client_id", "campaign_id", name="uq_warmups_client_campaign"),
+        Index("ix_warmups_due", "is_completed", "next_touch_at"),
+        Index("ix_warmups_campaign_due", "campaign_id", "is_completed", "next_touch_at"),
+        Index(
+            "ix_warmups_scheduler_claim",
+            "campaign_id",
+            "is_completed",
+            "processing_status",
+            "next_touch_at",
+            "locked_until",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"), index=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"), index=True)
+    next_touch_order: Mapped[int] = mapped_column(Integer, default=1)
+    next_touch_id: Mapped[int | None] = mapped_column(ForeignKey("touches.id"), index=True)
+    next_touch_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    processing_status: Mapped[WarmupProcessingStatus] = mapped_column(
+        Enum(WarmupProcessingStatus),
+        default=WarmupProcessingStatus.IDLE,
+        index=True,
+    )
+    processing_token: Mapped[str | None] = mapped_column(String(36), index=True)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    last_updated: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    is_completed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+
+    client: Mapped["Client"] = relationship(back_populates="warmups")
+    offer: Mapped["Offer"] = relationship(back_populates="warmups")
+    campaign: Mapped["Campaign"] = relationship(back_populates="warmups")
+    agent: Mapped["Agent | None"] = relationship(back_populates="warmups")
+    next_touch: Mapped["Touch | None"] = relationship(back_populates="warmups")
+    messages: Mapped[list["Message"]] = relationship(back_populates="warmup")
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    __table_args__ = (
+        Index("ix_messages_warmup_created", "warmup_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    warmup_id: Mapped[int | None] = mapped_column(ForeignKey("warmups.id"), index=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    direction: Mapped[MessageDirection] = mapped_column(Enum(MessageDirection))
+    text: Mapped[str] = mapped_column(Text)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
+    external_message_id: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+
+    warmup: Mapped["Warmup"] = relationship(back_populates="messages")
+    client: Mapped["Client"] = relationship(back_populates="messages")
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        Index("ix_jobs_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[JobType] = mapped_column(Enum(JobType), index=True)
+    status: Mapped[JobStatus] = mapped_column(Enum(JobStatus), default=JobStatus.PENDING, index=True)
+    offer_id: Mapped[int | None] = mapped_column(ForeignKey("offers.id"), index=True)
+    total_count: Mapped[int] = mapped_column(Integer, default=0)
+    processed_count: Mapped[int] = mapped_column(Integer, default=0)
+    payload_json: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class OutboxMessageQueue(Base):
+    __tablename__ = "outbox_message_queue"
+    __table_args__ = (
+        Index("ix_outbox_message_queue_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[OutboxMessageType] = mapped_column(Enum(OutboxMessageType), index=True)
+    status: Mapped[OutboxMessageStatus] = mapped_column(
+        Enum(OutboxMessageStatus),
+        default=OutboxMessageStatus.PENDING,
+        index=True,
+    )
+    payload_json: Mapped[str] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
