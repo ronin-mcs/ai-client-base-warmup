@@ -52,3 +52,67 @@
 ```
 
 Главная мысль: `messenger_channels` — это список наших подключённых точек отправки. Без него система будет знать только один глобальный WhatsApp из `.env`, а это быстро станет неудобно при нескольких номерах или мессенджерах.
+
+## Operator permissions / RBAC
+
+Later we need access control for operator and admin roles.
+
+Goal:
+
+```text
+operator
+  can access only operator-task endpoints needed for daily work
+  can list/get assigned or open tasks
+  can assign/reassign only according to rules
+  can resolve tasks they are allowed to work with
+  cannot manage campaigns/offers/agents/system settings
+
+admin / superadmin
+  can manage operators and roles
+  can grant/revoke permissions
+  can see all operator tasks
+  can manage campaigns/offers/agents/messenger/LLM settings
+```
+
+Possible future tables:
+
+```text
+users
+roles
+permissions
+user_roles
+role_permissions
+```
+
+For MVP we can keep `operator_id` as a string in requests, but later it should come from auth context/JWT instead of request body.
+
+## PostgreSQL constraint for operator task deduplication
+
+When we move from SQLite/create_all to PostgreSQL + Alembic, add a partial unique index to prevent duplicate active operator tasks for the same warmup.
+
+Rule:
+
+```text
+one active operator_task per warmup
+```
+
+Active statuses:
+
+```text
+open
+in_progress
+```
+
+PostgreSQL index:
+
+```sql
+CREATE UNIQUE INDEX uq_operator_tasks_one_active_per_warmup
+ON operator_tasks(warmup_id)
+WHERE status IN ('open', 'in_progress');
+```
+
+Why:
+
+```text
+Python-level deduplication is useful for MVP, but DB-level constraint is safer under retries/races.
+```

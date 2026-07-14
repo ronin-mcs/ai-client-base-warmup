@@ -1,10 +1,15 @@
-from datetime import datetime
+import json
+from datetime import datetime, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models import (
     Message,
+    Notification,
+    NotificationType,
+    OperatorTask,
+    OperatorTaskStatus,
     OutboxMessageQueue,
     OutboxMessageStatus,
     OutboxMessageType,
@@ -12,6 +17,9 @@ from app.models import (
     WarmupBusinessStatus,
     WarmupProcessingStatus,
 )
+
+
+MIN_SKIP_DELAY_MINUTES = 15
 
 
 class WarmupProcessingDbAdapter:
@@ -74,6 +82,118 @@ class WarmupProcessingDbAdapter:
             )
         )
         self.db.commit()
+
+    def handoff_to_operator(
+        self,
+        *,
+        warmup: Warmup,
+        processing_token: str,
+        reason: str | None,
+    ) -> OperatorTask | None:
+        if warmup.processing_token != processing_token:
+            return None
+
+        existing_operator_task = self.db.scalar(
+            select(OperatorTask)
+            .where(
+                OperatorTask.warmup_id == warmup.id,
+                OperatorTask.status.in_(
+                    [
+                        OperatorTaskStatus.OPEN,
+                        OperatorTaskStatus.IN_PROGRESS,
+                    ]
+                ),
+            )
+            .order_by(OperatorTask.created_at.desc(), OperatorTask.id.desc())
+            .limit(1)
+        )
+        if existing_operator_task is not None:
+            warmup.business_status = WarmupBusinessStatus.NEEDS_OPERATOR
+            warmup.processing_status = WarmupProcessingStatus.IDLE
+            warmup.processing_token = None
+            warmup.locked_until = None
+            warmup.last_updated = datetime.utcnow()
+            self.db.commit()
+            self.db.refresh(existing_operator_task)
+            return existing_operator_task
+
+        warmup.business_status = WarmupBusinessStatus.NEEDS_OPERATOR
+        warmup.processing_status = WarmupProcessingStatus.IDLE
+        warmup.processing_token = None
+        warmup.locked_until = None
+        warmup.last_updated = datetime.utcnow()
+
+        operator_task = OperatorTask(
+            warmup_id=warmup.id,
+            client_id=warmup.client_id,
+            campaign_id=warmup.campaign_id,
+            status=OperatorTaskStatus.OPEN,
+            reason=reason,
+        )
+        self.db.add(operator_task)
+        self.db.flush()
+
+        notification = Notification(
+            type=NotificationType.OPERATOR_TASK_CREATED,
+            title="New operator task",
+            message=reason or "LLM requested operator handoff",
+            payload_json=json.dumps(
+                {
+                    "operator_task_id": operator_task.id,
+                    "warmup_id": warmup.id,
+                    "client_id": warmup.client_id,
+                    "campaign_id": warmup.campaign_id,
+                }
+            ),
+            campaign_id=warmup.campaign_id,
+        )
+        self.db.add(notification)
+        self.db.commit()
+        self.db.refresh(operator_task)
+        return operator_task
+
+    def complete_warmup(
+        self,
+        *,
+        warmup: Warmup,
+        processing_token: str,
+    ) -> bool:
+        if warmup.processing_token != processing_token:
+            return False
+
+        warmup.business_status = WarmupBusinessStatus.COMPLETED
+        warmup.processing_status = WarmupProcessingStatus.IDLE
+        warmup.processing_token = None
+        warmup.locked_until = None
+        warmup.next_touch_id = None
+        warmup.next_touch_at = None
+        warmup.last_updated = datetime.utcnow()
+
+        self.db.commit()
+        return True
+
+    def skip_current_touch(
+        self,
+        *,
+        warmup: Warmup,
+        processing_token: str,
+    ) -> bool:
+        if warmup.processing_token != processing_token:
+            return False
+
+        delay_minutes = 0
+        if warmup.next_touch is not None:
+            delay_minutes = warmup.next_touch.delay_minutes
+        delay_minutes = max(delay_minutes, MIN_SKIP_DELAY_MINUTES)
+
+        warmup.processing_status = WarmupProcessingStatus.IDLE
+        warmup.processing_token = None
+        warmup.locked_until = None
+        warmup.next_touch_at = datetime.utcnow() + timedelta(minutes=delay_minutes)
+        warmup.last_updated = datetime.utcnow()
+
+        self.db.commit()
+        return True
 
     def list_messages(self, *, warmup_id: int) -> list[Message]:
         return list(

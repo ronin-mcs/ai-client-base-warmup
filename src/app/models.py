@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -50,6 +50,7 @@ class NotificationStatus(StrEnum):
 
 class NotificationType(StrEnum):
     CAMPAIGN_COMPLETED = "campaign_completed"
+    OPERATOR_TASK_CREATED = "operator_task_created"
 
 
 class WarmupProcessingStatus(StrEnum):
@@ -99,6 +100,13 @@ class MessengerChannelStatus(StrEnum):
     READY = "ready"
     DISCONNECTED = "disconnected"
     FAILED = "failed"
+
+
+class LlmProviderKind(StrEnum):
+    OPENAI = "openai"
+    ANTHROPIC = "anthropic"
+    OPENROUTER = "openrouter"
+    LOCAL = "local"
 
 
 class Category(Base):
@@ -257,6 +265,46 @@ class MessengerChannel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     provider_ref: Mapped["MessengerProvider"] = relationship(back_populates="channels")
+
+
+class LlmProvider(Base):
+    __tablename__ = "llm_providers"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_llm_providers_name"),
+        Index("ix_llm_providers_active_provider", "is_active", "provider"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    provider: Mapped[LlmProviderKind] = mapped_column(Enum(LlmProviderKind), index=True)
+    base_url: Mapped[str | None] = mapped_column(String(2048))
+    api_key_env_name: Mapped[str | None] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    models: Mapped[list["LlmModel"]] = relationship(back_populates="provider_ref")
+
+
+class LlmModel(Base):
+    __tablename__ = "llm_models"
+    __table_args__ = (
+        UniqueConstraint("provider_id", "name", name="uq_llm_models_provider_name"),
+        Index("ix_llm_models_provider_default", "provider_id", "is_default"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider_id: Mapped[int] = mapped_column(ForeignKey("llm_providers.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    model: Mapped[str] = mapped_column(String(255), index=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    temperature: Mapped[float | None] = mapped_column(Float)
+    max_output_tokens: Mapped[int | None] = mapped_column(Integer)
+    config_json: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    provider_ref: Mapped["LlmProvider"] = relationship(back_populates="models")
 
 
 class Client(Base):

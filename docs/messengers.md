@@ -106,6 +106,20 @@ src/app/messengers/base.py
 
 src/app/messengers/openwa_adapter.py
   Реализация OpenWA через HTTP API.
+
+src/app/messengers/dummy_adapter.py
+  In-memory реализация без сетевых запросов для локальной разработки и тестов.
 ```
+
+Адаптер для worker выбирается переменной окружения:
+
+```text
+MESSENGER_ADAPTER=openwa  # значение по умолчанию
+MESSENGER_ADAPTER=dummy   # локальный прогон без OpenWA
+```
+
+Dummy-адаптер принимает сообщения, возвращает стабильный `external_message_id`
+для одного `idempotency_key` и поддерживает базовый lifecycle каналов только в
+памяти процесса.
 
 Старый `src/app/whatsapp/adapter.py` больше не используется.

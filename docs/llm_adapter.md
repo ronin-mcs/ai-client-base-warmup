@@ -223,3 +223,36 @@ decide(request) -> LlmDecision
 завершить прогрев
 ничего не делать сейчас
 ```
+
+## Current skip behavior
+
+When LLM returns `skip`, the system does not leave the warmup immediately due.
+
+It releases processing lock and reschedules the same current touch:
+
+```text
+warmup.next_touch_at = now + max(warmup.next_touch.delay_minutes, 15 minutes)
+```
+
+This prevents a tight loop:
+
+```text
+scheduler -> LLM says skip -> scheduler -> LLM says skip -> ...
+```
+
+## Business handling of decisions
+
+Detailed current behavior for every action is documented in:
+
+```text
+docs/llm.md -> LLM decision handling
+```
+
+Short summary:
+
+```text
+send_message         creates outbox_message_queue
+handoff_to_operator  creates/reuses operator_task and creates notification
+complete_warmup      completes warmup and clears next touch
+skip                 reschedules current touch with min 15 minute delay
+```

@@ -108,6 +108,65 @@ def process_warmup_touch_service(
         decision.reason,
     )
 
+    if decision.action == LlmAction.HANDOFF_TO_OPERATOR:
+        operator_task = db_adapter.handoff_to_operator(
+            warmup=warmup,
+            processing_token=processing_token,
+            reason=decision.reason,
+        )
+        if operator_task is None:
+            logger.info(
+                "warmup_processing_handoff_skipped warmup_id=%s reason=processing_token_changed",
+                context.warmup_id,
+            )
+            return
+
+        logger.info(
+            "warmup_processing_handoff_ready warmup_id=%s operator_task_id=%s",
+            context.warmup_id,
+            operator_task.id,
+        )
+        return
+
+    if decision.action == LlmAction.COMPLETE_WARMUP:
+        completed = db_adapter.complete_warmup(
+            warmup=warmup,
+            processing_token=processing_token,
+        )
+        if not completed:
+            logger.info(
+                "warmup_processing_complete_skipped warmup_id=%s reason=processing_token_changed",
+                context.warmup_id,
+            )
+            return
+
+        logger.info(
+            "warmup_processing_completed warmup_id=%s reason=%s",
+            context.warmup_id,
+            decision.reason,
+        )
+        return
+
+    if decision.action == LlmAction.SKIP:
+        skipped = db_adapter.skip_current_touch(
+            warmup=warmup,
+            processing_token=processing_token,
+        )
+        if not skipped:
+            logger.info(
+                "warmup_processing_skip_skipped warmup_id=%s reason=processing_token_changed",
+                context.warmup_id,
+            )
+            return
+
+        logger.info(
+            "warmup_processing_skipped_by_llm warmup_id=%s next_touch_at=%s reason=%s",
+            context.warmup_id,
+            warmup.next_touch_at,
+            decision.reason,
+        )
+        return
+
     if decision.action != LlmAction.SEND_MESSAGE:
         db_adapter.release_processing(
             warmup_id=context.warmup_id,

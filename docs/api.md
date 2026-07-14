@@ -953,3 +953,150 @@ Success response:
 ```
 
 Если notification не найден.
+
+## GET /api/v1/operator-tasks
+
+Returns operator tasks.
+
+Query params:
+
+```text
+status       optional: open / in_progress / resolved / cancelled
+assigned_to  optional operator id
+limit        optional: 1..200, default 50
+```
+
+Success response:
+
+```json
+[
+  {
+    "id": 1,
+    "warmup_id": 10,
+    "client_id": 5,
+    "campaign_id": 2,
+    "status": "open",
+    "reason": "Client asked for a human operator",
+    "assigned_to": null,
+    "resolved_by": null,
+    "resolution": null,
+    "comment": null,
+    "created_at": "2026-07-14T12:00:00",
+    "updated_at": "2026-07-14T12:00:00",
+    "resolved_at": null
+  }
+]
+```
+
+## GET /api/v1/operator-tasks/{task_id}
+
+Returns one operator task.
+
+Errors:
+
+```text
+404 Not Found
+```
+
+## POST /api/v1/operator-tasks/{task_id}/assign
+
+Atomically assigns an open task to an operator.
+
+Request:
+
+```json
+{
+  "operator_id": "operator_123"
+}
+```
+
+Race protection:
+
+```sql
+UPDATE operator_tasks
+SET status = 'in_progress', assigned_to = :operator_id
+WHERE id = :task_id
+  AND status = 'open'
+  AND assigned_to IS NULL
+```
+
+If another operator already assigned the task, returns:
+
+```text
+409 Conflict
+```
+
+## POST /api/v1/operator-tasks/{task_id}/reassign
+
+Reassigns an in_progress task to another operator.
+
+Request:
+
+```json
+{
+  "operator_id": "operator_456"
+}
+```
+
+Returns `409 Conflict` if task is not `in_progress`.
+
+## POST /api/v1/operator-tasks/{task_id}/resolve
+
+Atomically resolves an in_progress task.
+
+Request:
+
+```json
+{
+  "operator_id": "operator_123",
+  "resolution": "continue_warmup",
+  "comment": "Answered manually, AI can continue"
+}
+```
+
+Resolution values:
+
+```text
+continue_warmup
+complete_warmup
+cancel_warmup
+manual_message_sent
+```
+
+Race protection:
+
+```sql
+UPDATE operator_tasks
+SET status = 'resolved', resolution = :resolution, resolved_by = :operator_id
+WHERE id = :task_id
+  AND status = 'in_progress'
+```
+
+After successful resolve, warmup is updated according to resolution:
+
+```text
+continue_warmup  -> warmup.business_status = active
+complete_warmup  -> warmup.business_status = completed
+cancel_warmup    -> warmup.business_status = cancelled
+manual_message_sent -> task resolved only, warmup status is unchanged
+```
+
+### Notification type: operator_task_created
+
+Created when LLM delegates a warmup to a human operator.
+
+Example notification:
+
+```json
+{
+  "id": 2,
+  "type": "operator_task_created",
+  "status": "unread",
+  "title": "New operator task",
+  "message": "Client asked for a human operator",
+  "payload_json": "{\"operator_task_id\":15,\"warmup_id\":123,\"client_id\":5,\"campaign_id\":2}",
+  "campaign_id": 2,
+  "created_at": "2026-07-14T12:00:00",
+  "read_at": null
+}
+```

@@ -253,6 +253,38 @@ POST /api/v1/operator-tasks/{task_id}/cancel-warmup
 ```text
 LLM/worker работает только с warmup.business_status = active.
 Оператор работает с warmup.business_status = needs_operator.
+
+## Current implementation note
+
+When LLM returns `handoff_to_operator`, `warmup_processing` now does this in one DB transaction:
+
+```text
+1. warmup.business_status = needs_operator
+2. warmup.processing_status = idle
+3. warmup.processing_token = null
+4. warmup.locked_until = null
+5. create operator_tasks(status = open)
+6. save LLM reason to operator_tasks.reason
+7. create notifications(type = operator_task_created, status = unread)
+```
+
+Frontend can read this notification through `GET /api/v1/notifications?status=unread`.
 ```
 
 Это правило защищает от ситуации, где клиенту одновременно пишет и AI, и человек.
+
+## Handoff deduplication
+
+When LLM returns `handoff_to_operator`, the service first checks whether the same warmup already has an active operator task:
+
+```text
+status in (open, in_progress)
+```
+
+If such task exists, the service returns the existing task and does not create a duplicate notification.
+
+Rule:
+
+```text
+one active operator_task per warmup
+```

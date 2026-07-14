@@ -373,6 +373,129 @@ external_phone
 provider_id + status
 ```
 
+## llm_providers
+
+Внешние LLM-сервисы, куда backend ходит за решением/генерацией.
+
+Примеры:
+
+```text
+OpenAI Main
+Anthropic Backup
+OpenRouter Test
+Local Ollama
+```
+
+Поля:
+
+```text
+id                primary key
+name              string, unique, index
+provider          openai / anthropic / openrouter / local, index
+base_url          string, nullable
+api_key_env_name  string, nullable
+is_active         boolean, index
+created_at        datetime
+updated_at        datetime
+```
+
+Роль колонок:
+
+```text
+name
+  Человеческое имя provider-а в админке.
+
+provider
+  Тип provider-а. По нему backend выбирает adapter:
+  openai -> OpenAiLlmAdapter
+  anthropic -> Anthropic adapter в будущем
+  openrouter -> OpenRouter adapter в будущем
+  local -> локальный adapter в будущем
+
+base_url
+  Адрес API. Для обычного OpenAI может быть null.
+  Для OpenRouter или локальной модели здесь будет URL.
+
+api_key_env_name
+  Имя переменной окружения с секретным ключом.
+  Сам API key в БД не храним открытым текстом.
+
+is_active
+  Можно временно выключить provider без удаления.
+```
+
+Индексы:
+
+```text
+name
+provider
+is_active
+is_active + provider
+```
+
+## llm_models
+
+Конкретные модели и настройки генерации внутри LLM provider-а.
+
+Provider — это "куда ходим". Model — это "какую модель и с какими параметрами используем".
+
+Поля:
+
+```text
+id                 primary key
+provider_id        foreign key → llm_providers.id, index
+name               string, index
+model              string, index
+is_default         boolean, index
+temperature        float, nullable
+max_output_tokens  integer, nullable
+config_json        text, nullable
+created_at         datetime
+updated_at         datetime
+```
+
+Роль колонок:
+
+```text
+provider_id
+  Связь с llm_providers.
+
+name
+  Человеческое имя настройки, например GPT Warmup Fast.
+
+model
+  Реальное имя модели у provider-а, например gpt-4.1-mini.
+
+is_default
+  Модель по умолчанию для AI worker-а.
+
+temperature
+  Насколько ответ будет вариативным.
+  Для прогрева обычно держим низко/средне: 0.2-0.7.
+
+max_output_tokens
+  Ограничение длины ответа, чтобы LLM не писала простыню в WhatsApp.
+
+config_json
+  Редкие provider-specific настройки, которые не хочется превращать в отдельные колонки.
+```
+
+Ограничения:
+
+```text
+UNIQUE(provider_id, name)
+```
+
+Индексы:
+
+```text
+provider_id
+name
+model
+is_default
+provider_id + is_default
+```
+
 ## warmups
 
 Процесс прогрева конкретного клиента по конкретному офферу.
@@ -787,7 +910,7 @@ outbox_message_queue.sent_at
 
 ```text
 id            primary key
-type          enum: campaign_completed, index
+type          enum: campaign_completed / operator_task_created, index
 status        enum: unread / read, index
 title         string
 message       text
@@ -798,3 +921,19 @@ read_at       datetime, nullable
 ```
 
 Сейчас используется для события `campaign_completed`: когда worker завершает campaign, он создаёт unread notification. Frontend может периодически читать `GET /api/v1/notifications?status=unread` и показывать уведомления.
+
+### Current notification types
+
+```text
+campaign_completed
+  Created when campaign is completed by worker flow.
+
+operator_task_created
+  Created when LLM returns handoff_to_operator and operator_task is created.
+```
+
+Frontend can periodically read unread notifications:
+
+```http
+GET /api/v1/notifications?status=unread
+```
