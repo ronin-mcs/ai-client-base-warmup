@@ -16,6 +16,7 @@ from app.models import (
     OutboxMessageStatus,
     Touch,
     Warmup,
+    WarmupBusinessStatus,
     WarmupProcessingStatus,
 )
 
@@ -84,12 +85,13 @@ class WhatsappMessageDbAdapter:
         )
 
     def advance_warmup_to_next_touch(self, *, warmup: Warmup, touch: Touch) -> None:
+        warmup.business_status = WarmupBusinessStatus.ACTIVE
         warmup.next_touch_order = touch.order_number
         warmup.next_touch_id = touch.id
         warmup.next_touch_at = datetime.utcnow() + timedelta(minutes=touch.delay_minutes)
 
     def mark_warmup_completed(self, warmup: Warmup) -> None:
-        warmup.is_completed = True
+        warmup.business_status = WarmupBusinessStatus.COMPLETED
         warmup.next_touch_id = None
         warmup.next_touch_at = None
 
@@ -118,7 +120,7 @@ class WhatsappMessageDbAdapter:
             select(Warmup.id)
             .where(
                 Warmup.campaign_id == campaign_id,
-                Warmup.is_completed.is_(False),
+                Warmup.business_status == WarmupBusinessStatus.ACTIVE,
             )
             .limit(1)
         )

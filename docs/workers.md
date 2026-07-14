@@ -190,7 +190,7 @@ messages.send_warmup_message(outbox_message_id)
   → если unique conflict: завершается без ошибки, Celery ack
   → если вставка успешна: ставит outbox_message_queue.status = sent
   → flush
-  → вызывает WhatsAppAdapter.send_message(...)
+  → вызывает MessengerAdapter.send_text(...)
   → пишет provider external_message_id в messages.external_message_id
   → commit
   → task завершается успешно, Celery ack
@@ -220,8 +220,11 @@ src/app/services/whatsapp_messages.py
 src/app/db_adapters/whatsapp_messages.py
   DB-запросы для outbox и messages.
 
-src/app/whatsapp/adapter.py
-  Заглушка WhatsApp provider adapter.
+src/app/messengers/base.py
+  Общий интерфейс MessengerAdapter.
+
+src/app/messengers/openwa_adapter.py
+  OpenWA provider adapter для WhatsApp.
 ```
 
 Таблицы:
@@ -313,14 +316,14 @@ process_warmup_touch.delay(warmup.id, processing_token)
    - обновляет warmup.next_touch_id
    - ставит warmup.next_touch_at = now + delay_minutes
 5. Если следующего касания нет:
-   - ставит warmup.is_completed = true
+   - ставит warmup.business_status = completed
    - очищает warmup.next_touch_id
    - очищает warmup.next_touch_at
 6. Если после этого в campaign не осталось active warmups:
    - campaign.status = completed
    - создаётся notifications(type=campaign_completed, status=unread)
 7. Делает flush
-8. Вызывает WhatsAppAdapter.send_message(...)
+8. Вызывает MessengerAdapter.send_text(...)
 9. Делает commit
 10. Отдельным best-effort commit пытается записать provider external_message_id
 ```
@@ -332,7 +335,7 @@ process_warmup_touch.delay(warmup.id, processing_token)
 Warmup считается готовым к отправке касания, если:
 
 ```text
-is_completed = false
+business_status = active
 agent_id is not null
 next_touch_id is not null
 next_touch_at is not null

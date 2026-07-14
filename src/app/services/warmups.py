@@ -2,7 +2,7 @@ import logging
 from dataclasses import dataclass
 
 from app.db_adapters.warmups import WarmupDbAdapter
-from app.models import Warmup
+from app.models import Warmup, WarmupBusinessStatus
 
 
 logger = logging.getLogger(__name__)
@@ -28,7 +28,7 @@ def prepare_warmup_if_needed(
     missing_agent = False
     missing_touch = False
 
-    if warmup.is_completed:
+    if warmup.business_status != WarmupBusinessStatus.ACTIVE:
         return WarmupPreparationResult(
             warmup_id=warmup.id,
             is_ready=False,
@@ -67,7 +67,7 @@ def prepare_warmup_if_needed(
         )
 
     is_ready = (
-        not warmup.is_completed
+        warmup.business_status == WarmupBusinessStatus.ACTIVE
         and warmup.agent_id is not None
         and warmup.next_touch_id is not None
         and warmup.next_touch_at is not None
@@ -89,4 +89,3 @@ def prepare_warmup_if_needed(
         missing_agent=missing_agent,
         missing_touch=missing_touch,
     )
-

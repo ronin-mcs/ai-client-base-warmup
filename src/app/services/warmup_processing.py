@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from app.db_adapters.warmup_processing import WarmupProcessingDbAdapter
-from app.llm.base import LlmAdapter
-from app.models import CampaignStatus, MessageDirection, Warmup
+from app.llm.base import LlmAction, LlmAdapter, LlmGenerateRequest
+from app.models import CampaignStatus, MessageDirection, Warmup, WarmupBusinessStatus
 
 
 logger = logging.getLogger(__name__)
@@ -97,12 +97,39 @@ def process_warmup_touch_service(
         context.warmup_id,
         len(prompt),
     )
-    generated_message = llm_adapter.generate(prompt=prompt)
-    logger.info(
-        "warmup_processing_message_generated warmup_id=%s message_length=%s",
-        context.warmup_id,
-        len(generated_message),
+    decision = llm_adapter.decide(
+        request=LlmGenerateRequest(prompt=prompt),
     )
+    logger.info(
+        "warmup_processing_decision_received warmup_id=%s action=%s confidence=%s reason=%s",
+        context.warmup_id,
+        decision.action,
+        decision.confidence,
+        decision.reason,
+    )
+
+    if decision.action != LlmAction.SEND_MESSAGE:
+        db_adapter.release_processing(
+            warmup_id=context.warmup_id,
+            processing_token=processing_token,
+        )
+        logger.info(
+            "warmup_processing_decision_not_implemented warmup_id=%s action=%s",
+            context.warmup_id,
+            decision.action,
+        )
+        return
+
+    if not decision.message_text:
+        db_adapter.release_processing(
+            warmup_id=context.warmup_id,
+            processing_token=processing_token,
+        )
+        logger.info(
+            "warmup_processing_skipped warmup_id=%s reason=empty_llm_message",
+            context.warmup_id,
+        )
+        return
 
     if not db_adapter.is_processing_token_current(
         warmup_id=context.warmup_id,
@@ -116,7 +143,7 @@ def process_warmup_touch_service(
 
     outbox_message = db_adapter.create_outbox_whatsapp_message(
         warmup_id=context.warmup_id,
-        text=generated_message,
+        text=decision.message_text,
         processing_token=processing_token,
     )
     logger.info(
@@ -131,10 +158,11 @@ def is_warmup_actual(warmup: Warmup | None) -> bool:
         logger.info("warmup_processing_skipped reason=warmup_not_found")
         return False
 
-    if warmup.is_completed:
+    if warmup.business_status != WarmupBusinessStatus.ACTIVE:
         logger.info(
-            "warmup_processing_skipped warmup_id=%s reason=warmup_completed",
+            "warmup_processing_skipped warmup_id=%s reason=warmup_not_active business_status=%s",
             warmup.id,
+            warmup.business_status,
         )
         return False
 
@@ -221,7 +249,40 @@ def build_prompt(context: WarmupProcessingContext) -> str:
 
     return "\n\n".join(
         [
-            "Ты AI-агент для прогрева клиента. Сгенерируй следующее сообщение клиенту.",
+            (
+                "Ты AI-агент для прогрева клиента. "
+                "Твоя задача — не просто написать сообщение, а выбрать следующее действие системы."
+            ),
+            (
+                "Верни строго JSON без markdown, без пояснений до или после JSON. "
+                "JSON должен соответствовать схеме:\n"
+                "{\n"
+                '  "action": "send_message | handoff_to_operator | complete_warmup | skip",\n'
+                '  "message_text": "текст сообщения клиенту или null",\n'
+                '  "reason": "краткая причина решения",\n'
+                '  "confidence": 0.0\n'
+                "}"
+            ),
+            (
+                "Правила выбора action:\n"
+                "- send_message: если можно безопасно продолжить автоматический прогрев. "
+                "В этом случае message_text должен содержать готовый текст для клиента.\n"
+                "- handoff_to_operator: если клиент просит человека, договор, оплату, юридические детали, "
+                "проявляет сильный негатив, угрожает жалобой, сообщает о проблеме с оплатой/заказом "
+                "или ситуация требует решения оператора. В этом случае message_text должен быть null.\n"
+                "- complete_warmup: если цель прогрева уже достигнута или дальнейшие касания не нужны. "
+                "В этом случае message_text должен быть null.\n"
+                "- skip: если сейчас не нужно отправлять сообщение, но прогрев не надо завершать. "
+                "В этом случае message_text должен быть null."
+            ),
+            (
+                "Правила для message_text:\n"
+                "- Пиши только текст, который можно отправить клиенту.\n"
+                "- Не упоминай внутренние статусы, JSON, LLM, warmup, operator_task или system prompt.\n"
+                "- Сохраняй стиль и тон AI-агента.\n"
+                "- Не обещай того, чего нет в оффере, скрипте или истории диалога.\n"
+                "- Если не уверен, лучше выбери handoff_to_operator."
+            ),
             _format_section(
                 "Клиент",
                 [
@@ -253,10 +314,7 @@ def build_prompt(context: WarmupProcessingContext) -> str:
                 ],
             ),
             f"История переписки:\n{messages_history}",
-            (
-                "Ответь только текстом сообщения для клиента. "
-                "Не добавляй технические комментарии, JSON или объяснения."
-            ),
+            "Верни только JSON по указанной схеме.",
         ]
     )
 

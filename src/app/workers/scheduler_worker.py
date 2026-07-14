@@ -7,7 +7,7 @@ Planned flow:
 
 1. Find campaigns with status = running.
 2. Find warmups for these campaigns where:
-   - is_completed = false
+   - business_status = active
    - next_touch_at <= now
 3. Prepare warmup if needed:
    - assign agent_id if missing

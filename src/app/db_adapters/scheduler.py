@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Campaign, CampaignStatus, Warmup, WarmupProcessingStatus
+from app.models import Campaign, CampaignStatus, Warmup, WarmupBusinessStatus, WarmupProcessingStatus
 
 
 class SchedulerDbAdapter:
@@ -34,7 +34,7 @@ class SchedulerDbAdapter:
                 select(Warmup)
                 .where(
                     Warmup.campaign_id.in_(campaign_ids),
-                    Warmup.is_completed.is_(False),
+                    Warmup.business_status == WarmupBusinessStatus.ACTIVE,
                     or_(
                         Warmup.processing_status == WarmupProcessingStatus.IDLE,
                         Warmup.locked_until < now,
@@ -69,7 +69,7 @@ class SchedulerDbAdapter:
             update(Warmup)
             .where(
                 Warmup.id == warmup_id,
-                Warmup.is_completed.is_(False),
+                Warmup.business_status == WarmupBusinessStatus.ACTIVE,
                 Warmup.agent_id.is_not(None),
                 Warmup.next_touch_id.is_not(None),
                 Warmup.next_touch_at.is_not(None),

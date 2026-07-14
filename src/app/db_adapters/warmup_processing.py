@@ -9,6 +9,7 @@ from app.models import (
     OutboxMessageStatus,
     OutboxMessageType,
     Warmup,
+    WarmupBusinessStatus,
     WarmupProcessingStatus,
 )
 
@@ -33,7 +34,7 @@ class WarmupProcessingDbAdapter:
                 Warmup.id == warmup_id,
                 Warmup.processing_token == processing_token,
                 Warmup.processing_status == WarmupProcessingStatus.QUEUED,
-                Warmup.is_completed.is_(False),
+                Warmup.business_status == WarmupBusinessStatus.ACTIVE,
             )
             .values(
                 processing_status=WarmupProcessingStatus.PROCESSING,

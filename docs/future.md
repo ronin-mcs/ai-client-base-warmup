@@ -1,0 +1,54 @@
+# Future TODO
+
+Этот файл хранит идеи и задачи, которые не делаем прямо сейчас, но не хотим потерять.
+
+## Messenger layer
+
+Позже нужно добавить:
+
+```text
+1. Таблицу messenger_channels.
+2. Enum/type для messenger channel:
+   - whatsapp
+   - telegram
+   - instagram
+3. Enum/provider:
+   - openwa
+   - telegram_bot_api
+   - instagram_graph_api
+4. Status для channel:
+   - created
+   - connecting
+   - ready
+   - disconnected
+   - failed
+5. Общий MessengerAdapter interface.
+6. OpenWaMessengerAdapter как первую реализацию.
+7. Endpoints для управления каналами:
+   - POST /api/v1/messenger-channels
+   - GET /api/v1/messenger-channels
+   - GET /api/v1/messenger-channels/{channel_id}
+   - POST /api/v1/messenger-channels/{channel_id}/connect
+   - POST /api/v1/messenger-channels/{channel_id}/disconnect
+   - GET /api/v1/messenger-channels/{channel_id}/status
+   - GET /api/v1/messenger-channels/{channel_id}/qr
+8. Привязку campaign или offer к messenger_channel_id.
+9. Message Sender Worker должен выбирать adapter по channel.provider.
+10. Webhook endpoint для входящих сообщений от OpenWA.
+11. Проверку подписи webhook от OpenWA.
+12. Позже, если появится несколько provider-инстансов, добавить messenger_providers.
+13. Авторизацию/подключение messenger channel:
+   - для WhatsApp/OpenWA: QR code или pairing code;
+   - хранить status подключения;
+   - уметь показывать QR в API;
+   - уметь переподключать channel, если сессия слетела.
+14. Улучшить idempotency key для outgoing messages:
+   - сейчас ключ может строиться от `outbox_message.id`;
+   - если потом чистить `outbox_message_queue`, старые id теоретически могут переиспользоваться;
+   - лучше добавить стабильный ключ, например `outbox_message:{created_date}:{uuid}`;
+   - этот ключ хранить в `outbox_message_queue.idempotency_key`;
+   - затем копировать его в `messages.idempotency_key`;
+   - так очистка outbox не создаст конфликтов со старыми messages.
+```
+
+Главная мысль: `messenger_channels` — это список наших подключённых точек отправки. Без него система будет знать только один глобальный WhatsApp из `.env`, а это быстро станет неудобно при нескольких номерах или мессенджерах.

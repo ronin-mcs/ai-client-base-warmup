@@ -4,8 +4,8 @@ from app.db_adapters.whatsapp_messages import (
     OutgoingMessageAlreadyExistsError,
     WhatsappMessageDbAdapter,
 )
+from app.messengers.base import MessengerAdapter
 from app.models import OutboxMessageStatus, Warmup
-from app.whatsapp.adapter import WhatsappAdapter
 
 
 logger = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ def send_outbox_whatsapp_message_service(
     *,
     outbox_message_id: int,
     db_adapter: WhatsappMessageDbAdapter,
-    whatsapp_adapter: WhatsappAdapter,
+    messenger_adapter: MessengerAdapter,
 ) -> None:
     outbox_message = db_adapter.get_outbox_message(outbox_message_id)
     if outbox_message is None:
@@ -131,7 +131,8 @@ def send_outbox_whatsapp_message_service(
     )
     db_adapter.flush()
 
-    send_result = whatsapp_adapter.send_message(
+    send_result = messenger_adapter.send_text(
+        provider_channel_id=None,
         chat_id=actual_warmup.client.chat_id,
         text=text,
         idempotency_key=idempotency_key,

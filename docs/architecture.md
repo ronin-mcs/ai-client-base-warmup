@@ -163,8 +163,8 @@ agent_id
 next_touch_order
 next_touch_id
 next_touch_at
+business_status
 last_updated
-is_completed
 ```
 
 То есть `warmup` отвечает на вопрос:

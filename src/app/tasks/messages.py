@@ -3,8 +3,8 @@ import logging
 from app.celery_app import celery_app
 from app.database import SessionLocal
 from app.db_adapters.whatsapp_messages import WhatsappMessageDbAdapter
+from app.messengers.openwa_adapter import OpenWaMessengerAdapter
 from app.services.whatsapp_messages import send_outbox_whatsapp_message_service
-from app.whatsapp.adapter import WhatsappAdapter
 
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ def send_warmup_message(*, outbox_message_id: int) -> None:
         send_outbox_whatsapp_message_service(
             outbox_message_id=outbox_message_id,
             db_adapter=WhatsappMessageDbAdapter(db),
-            whatsapp_adapter=WhatsappAdapter(),
+            messenger_adapter=OpenWaMessengerAdapter(),
         )
     except Exception:
         db.rollback()
