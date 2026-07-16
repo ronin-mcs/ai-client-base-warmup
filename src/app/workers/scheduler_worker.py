@@ -19,7 +19,9 @@ Celery will use RabbitMQ as a broker, so this worker will not call RabbitMQ
 directly. Celery will hide the low-level queue operations.
 """
 
+import argparse
 import logging
+import time
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -122,12 +124,52 @@ def run_once(*, limit: int = 100) -> int:
         db.close()
 
 
+def run_forever(*, poll_interval_seconds: float, limit: int) -> None:
+    logger.info(
+        "scheduler_worker_started poll_interval_seconds=%s limit=%s",
+        poll_interval_seconds,
+        limit,
+    )
+
+    while True:
+        scheduled_count = run_once(limit=limit)
+        if scheduled_count == 0:
+            time.sleep(poll_interval_seconds)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Schedule due warmups for processing.")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Check due warmups once and exit.",
+    )
+    parser.add_argument(
+        "--poll-interval",
+        type=float,
+        default=2.0,
+        help="Seconds between polling attempts when no warmups were scheduled.",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=100,
+        help="Max warmups to inspect per polling iteration.",
+    )
+    args = parser.parse_args()
+
     setup_logging()
     create_tables()
 
-    scheduled_count = run_once()
-    logger.info("scheduler_worker_finished scheduled_count=%s", scheduled_count)
+    if args.once:
+        scheduled_count = run_once(limit=args.limit)
+        logger.info("scheduler_worker_once_finished scheduled_count=%s", scheduled_count)
+        return
+
+    run_forever(
+        poll_interval_seconds=args.poll_interval,
+        limit=args.limit,
+    )
 
 
 if __name__ == "__main__":

@@ -3,6 +3,18 @@ from enum import StrEnum
 from typing import Protocol
 
 
+class LlmError(Exception):
+    """Base exception for failures reported by an LLM provider."""
+
+
+class LlmPermanentError(LlmError):
+    """A retry cannot succeed without changing configuration or input."""
+
+
+class LlmTransientError(LlmError):
+    """A retry may succeed without changing configuration or input."""
+
+
 class LlmAction(StrEnum):
     SEND_MESSAGE = "send_message"
     HANDOFF_TO_OPERATOR = "handoff_to_operator"

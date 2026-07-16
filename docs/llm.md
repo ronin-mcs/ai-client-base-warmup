@@ -208,6 +208,57 @@ Worker не должен напрямую знать:
 получи LlmDecision
 ```
 
+Current implementation files:
+
+```text
+src/app/db_adapters/llm.py
+  Reads active default llm_model with its llm_provider from DB.
+
+src/app/llm/factory.py
+  Creates concrete LlmAdapter by provider type.
+
+src/app/llm/openai_adapter.py
+  OpenAI implementation. Can receive model/base_url/api_key/temperature/max_output_tokens from DB config.
+
+src/app/tasks/warmups.py
+  AI Celery task. Reads default LLM config from DB before calling warmup_processing.
+```
+
+Current fallback:
+
+```text
+If DB does not contain active default llm_model yet,
+AI worker creates OpenAiLlmAdapter from env:
+OPENAI_API_KEY
+OPENAI_BASE_URL
+OPENAI_MODEL
+```
+
+## Startup seed
+
+At startup `create_tables()` also calls `seed_default_llm_config()`.
+
+It creates default records only if they do not exist yet:
+
+```text
+llm_providers
+  name = OpenAI Main
+  provider = openai
+  base_url = OPENAI_BASE_URL or null
+  api_key_env_name = OPENAI_API_KEY
+  is_active = true
+
+llm_models
+  provider_id = OpenAI Main
+  name = GPT Warmup Main
+  model = OPENAI_MODEL or gpt-4.1-mini
+  is_default = true if there is no other active default model
+  temperature = 0.4
+  max_output_tokens = 500
+```
+
+The seed does not overwrite existing superadmin settings.
+
 ## `LlmAction`
 
 ```text

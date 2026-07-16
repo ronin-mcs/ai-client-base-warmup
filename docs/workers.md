@@ -366,6 +366,35 @@ locked_until = null
 
 `locked_until` нужен как страховка: если worker умер, claim не останется вечным.
 
+## Graceful обработка ошибок LLM
+
+AI worker разделяет ошибки provider-а на два класса:
+
+```text
+permanent
+  неверный/отозванный API key, неверный base URL, billing/quota,
+  недоступная модель или другой 4xx, который не исправится повтором
+
+transient
+  network/timeout, обычный rate limit, HTTP 408/409 и 5xx
+```
+
+Для `permanent` ошибки warmup атомарно переводится в:
+
+```text
+business_status = failed
+processing_status = idle
+processing_token = null
+locked_until = null
+last_error = безопасное описание ошибки
+last_error_at = now
+```
+
+Для `transient` ошибки сохраняются `last_error`/`last_error_at`, технический
+статус возвращается в `queued`, а Celery выполняет до трёх retry с exponential
+backoff и jitter. Retry-lock ставится на одну минуту. После исчерпания retry
+warmup переводится в `failed` и lock освобождается.
+
 Если клиент был добавлен до настройки agents или touch sequence, warmup может быть создан не полностью готовым:
 
 ```text

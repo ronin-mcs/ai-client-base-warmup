@@ -361,6 +361,9 @@ class Warmup(Base):
     )
     processing_token: Mapped[str | None] = mapped_column(String(36), index=True)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    processing_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_updated: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     client: Mapped["Client"] = relationship(back_populates="warmups")

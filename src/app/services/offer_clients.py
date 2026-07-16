@@ -89,27 +89,25 @@ def add_clients_to_offer(
 
     try:
         for secured_phone in secured_phones_by_hash.values():
-            client = db_adapter.get_client_by_phone_hash(secured_phone.hash)
-            if client is None:
-                client = db_adapter.create_client(
-                    phone_encrypted=secured_phone.encrypted,
-                    phone_hash=secured_phone.hash,
-                    phone_region=secured_phone.region,
-                    phone_timezone=secured_phone.timezone,
-                )
+            client, client_created = db_adapter.get_or_create_client(
+                phone_encrypted=secured_phone.encrypted,
+                phone_hash=secured_phone.hash,
+                phone_region=secured_phone.region,
+                phone_timezone=secured_phone.timezone,
+            )
+            if client_created:
                 created_clients += 1
             else:
                 existing_clients += 1
 
-            warmup = db_adapter.get_warmup(client_id=client.id, campaign_id=campaign.id)
-            if warmup is None:
-                db_adapter.create_warmup(
-                    client_id=client.id,
-                    offer_id=offer_id,
-                    campaign_id=campaign.id,
-                    agent_id=agent_id,
-                    first_touch=first_touch,
-                )
+            _, warmup_created = db_adapter.get_or_create_warmup(
+                client_id=client.id,
+                offer_id=offer_id,
+                campaign_id=campaign.id,
+                agent_id=agent_id,
+                first_touch=first_touch,
+            )
+            if warmup_created:
                 created_warmups += 1
             else:
                 existing_warmups += 1

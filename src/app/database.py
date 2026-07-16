@@ -1,7 +1,7 @@
 import os
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 
@@ -22,10 +22,72 @@ class Base(DeclarativeBase):
 def create_tables() -> None:
     """Create database tables that do not exist yet."""
     import app.models  # noqa: F401
+    from app.services.phone_security import validate_phone_security_config
 
+    validate_phone_security_config()
     Base.metadata.create_all(bind=engine)
     if DATABASE_URL.startswith("sqlite"):
         ensure_sqlite_schema()
+    seed_default_llm_config()
+
+
+def seed_default_llm_config() -> None:
+    """Create the default OpenAI provider/model if they do not exist yet."""
+    from app.models import LlmModel, LlmProvider, LlmProviderKind
+
+    db = SessionLocal()
+    try:
+        provider = db.scalar(
+            select(LlmProvider).where(LlmProvider.name == "OpenAI Main").limit(1)
+        )
+        if provider is None:
+            provider = LlmProvider(
+                name="OpenAI Main",
+                provider=LlmProviderKind.OPENAI,
+                base_url=os.getenv("OPENAI_BASE_URL") or None,
+                api_key_env_name="OPENAI_API_KEY",
+                is_active=True,
+            )
+            db.add(provider)
+            db.flush()
+
+        model = db.scalar(
+            select(LlmModel)
+            .where(
+                LlmModel.provider_id == provider.id,
+                LlmModel.name == "GPT Warmup Main",
+            )
+            .limit(1)
+        )
+        active_default_model_id = db.scalar(
+            select(LlmModel.id)
+            .join(LlmProvider, LlmProvider.id == LlmModel.provider_id)
+            .where(
+                LlmProvider.is_active.is_(True),
+                LlmModel.is_default.is_(True),
+            )
+            .limit(1)
+        )
+        if model is None:
+            model = LlmModel(
+                provider_id=provider.id,
+                name="GPT Warmup Main",
+                model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+                is_default=active_default_model_id is None,
+                temperature=0.4,
+                max_output_tokens=500,
+                config_json=None,
+            )
+            db.add(model)
+        elif active_default_model_id is None:
+            model.is_default = True
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 
 def ensure_sqlite_schema() -> None:
@@ -51,6 +113,18 @@ def ensure_sqlite_schema() -> None:
         if "locked_until" not in warmup_columns:
             connection.exec_driver_sql(
                 "ALTER TABLE warmups ADD COLUMN locked_until DATETIME"
+            )
+        if "processing_attempts" not in warmup_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE warmups ADD COLUMN processing_attempts INTEGER NOT NULL DEFAULT 0"
+            )
+        if "last_error" not in warmup_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE warmups ADD COLUMN last_error TEXT"
+            )
+        if "last_error_at" not in warmup_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE warmups ADD COLUMN last_error_at DATETIME"
             )
         if "business_status" not in warmup_columns:
             connection.exec_driver_sql(

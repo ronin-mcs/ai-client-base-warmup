@@ -3,6 +3,18 @@ from datetime import datetime
 from typing import Protocol
 
 
+class MessengerError(Exception):
+    """Base exception for messenger provider failures."""
+
+
+class MessengerPermanentError(MessengerError):
+    """Retrying cannot succeed without changing data or configuration."""
+
+
+class MessengerTransientError(MessengerError):
+    """Retrying may succeed without changing data or configuration."""
+
+
 @dataclass(frozen=True)
 class MessengerChannelRef:
     provider_channel_id: str

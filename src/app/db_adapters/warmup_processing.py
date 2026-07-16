@@ -47,6 +47,72 @@ class WarmupProcessingDbAdapter:
             .values(
                 processing_status=WarmupProcessingStatus.PROCESSING,
                 locked_until=locked_until,
+                processing_attempts=Warmup.processing_attempts + 1,
+                last_updated=datetime.utcnow(),
+            )
+        )
+        self.db.commit()
+        return result.rowcount == 1
+
+    def mark_processing_retry(
+        self,
+        *,
+        warmup_id: int,
+        processing_token: str,
+        error_message: str,
+        locked_until: datetime,
+    ) -> bool:
+        result = self.db.execute(
+            update(Warmup)
+            .where(
+                Warmup.id == warmup_id,
+                Warmup.processing_token == processing_token,
+                Warmup.business_status == WarmupBusinessStatus.ACTIVE,
+                Warmup.processing_status.in_(
+                    [
+                        WarmupProcessingStatus.QUEUED,
+                        WarmupProcessingStatus.PROCESSING,
+                    ]
+                ),
+            )
+            .values(
+                processing_status=WarmupProcessingStatus.QUEUED,
+                locked_until=locked_until,
+                last_error=error_message,
+                last_error_at=datetime.utcnow(),
+                last_updated=datetime.utcnow(),
+            )
+        )
+        self.db.commit()
+        return result.rowcount == 1
+
+    def mark_processing_failed(
+        self,
+        *,
+        warmup_id: int,
+        processing_token: str,
+        error_message: str,
+    ) -> bool:
+        result = self.db.execute(
+            update(Warmup)
+            .where(
+                Warmup.id == warmup_id,
+                Warmup.processing_token == processing_token,
+                Warmup.business_status == WarmupBusinessStatus.ACTIVE,
+                Warmup.processing_status.in_(
+                    [
+                        WarmupProcessingStatus.QUEUED,
+                        WarmupProcessingStatus.PROCESSING,
+                    ]
+                ),
+            )
+            .values(
+                business_status=WarmupBusinessStatus.FAILED,
+                processing_status=WarmupProcessingStatus.IDLE,
+                processing_token=None,
+                locked_until=None,
+                last_error=error_message,
+                last_error_at=datetime.utcnow(),
                 last_updated=datetime.utcnow(),
             )
         )

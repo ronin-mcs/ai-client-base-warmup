@@ -4,6 +4,7 @@ from threading import Lock
 from uuid import uuid4
 
 from app.messengers.base import (
+    MessengerPermanentError,
     MessengerChannelRef,
     MessengerChannelStatus,
     MessengerQrCode,
@@ -11,7 +12,7 @@ from app.messengers.base import (
 )
 
 
-class DummyMessengerAdapterError(Exception):
+class DummyMessengerAdapterError(MessengerPermanentError):
     pass
 
 

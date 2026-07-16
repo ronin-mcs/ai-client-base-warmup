@@ -142,23 +142,19 @@ def _add_secured_client_to_offer(
     if offer is None:
         raise OfferNotFoundError("Offer not found")
 
-    client = db_adapter.get_client_by_phone_hash(secured_phone.hash)
-    if client is None:
-        client = db_adapter.create_client(
-            phone_encrypted=secured_phone.encrypted,
-            phone_hash=secured_phone.hash,
-            phone_region=secured_phone.region,
-            phone_timezone=secured_phone.timezone,
-        )
+    client, _ = db_adapter.get_or_create_client(
+        phone_encrypted=secured_phone.encrypted,
+        phone_hash=secured_phone.hash,
+        phone_region=secured_phone.region,
+        phone_timezone=secured_phone.timezone,
+    )
 
-    warmup = db_adapter.get_warmup(client_id=client.id, campaign_id=campaign_id)
-    if warmup is None:
-        db_adapter.create_warmup(
-            client_id=client.id,
-            offer_id=offer_id,
-            campaign_id=campaign_id,
-            agent_id=db_adapter.get_random_agent_id(),
-            first_touch=db_adapter.get_first_touch(offer_id),
-        )
+    db_adapter.get_or_create_warmup(
+        client_id=client.id,
+        offer_id=offer_id,
+        campaign_id=campaign_id,
+        agent_id=db_adapter.get_random_agent_id(),
+        first_touch=db_adapter.get_first_touch(offer_id),
+    )
 
     db_adapter.commit()

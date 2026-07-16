@@ -86,6 +86,9 @@ class SchedulerDbAdapter:
                 processing_status=WarmupProcessingStatus.QUEUED,
                 processing_token=processing_token,
                 locked_until=locked_until,
+                processing_attempts=0,
+                last_error=None,
+                last_error_at=None,
                 last_updated=now,
             )
         )

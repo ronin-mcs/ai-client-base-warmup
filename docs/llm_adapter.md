@@ -186,6 +186,8 @@ Adapter:
 ```text
 src/app/llm/openai_adapter.py
   OpenAiLlmAdapter
+
+src/app/llm/decision_schema.py
   parse_llm_decision(...)
   safe_fallback_decision(...)
   LLM_DECISION_SCHEMA

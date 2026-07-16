@@ -1,4 +1,3 @@
-import base64
 import hashlib
 import hmac
 import os
@@ -10,6 +9,10 @@ from phonenumbers import NumberParseException, PhoneNumberFormat, timezone
 
 
 class PhoneValidationError(ValueError):
+    pass
+
+
+class PhoneSecurityConfigError(RuntimeError):
     pass
 
 
@@ -45,7 +48,7 @@ def normalize_phone(raw_phone: str, default_region: str = "KZ") -> str:
 
 
 def hash_phone(normalized_phone: str) -> str:
-    secret = os.getenv("PHONE_HASH_SECRET", "dev-phone-hash-secret")
+    secret = _get_phone_hash_secret()
     return hmac.new(
         key=secret.encode(),
         msg=normalized_phone.encode(),
@@ -75,10 +78,25 @@ def get_phone_timezone(normalized_phone: str) -> str | None:
 
 
 def _get_fernet() -> Fernet:
-    key = os.getenv("PHONE_ENCRYPTION_KEY")
-    if key:
+    key = (os.getenv("PHONE_ENCRYPTION_KEY") or "").strip()
+    if not key:
+        raise PhoneSecurityConfigError("PHONE_ENCRYPTION_KEY is required")
+
+    try:
         return Fernet(key.encode())
+    except (TypeError, ValueError) as exc:
+        raise PhoneSecurityConfigError(
+            "PHONE_ENCRYPTION_KEY must be a valid Fernet key"
+        ) from exc
 
-    dev_key = base64.urlsafe_b64encode(hashlib.sha256(b"dev-phone-encryption-key").digest())
-    return Fernet(dev_key)
 
+def _get_phone_hash_secret() -> str:
+    secret = (os.getenv("PHONE_HASH_SECRET") or "").strip()
+    if not secret:
+        raise PhoneSecurityConfigError("PHONE_HASH_SECRET is required")
+    return secret
+
+
+def validate_phone_security_config() -> None:
+    _get_phone_hash_secret()
+    _get_fernet()

@@ -6,6 +6,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from app.messengers.base import (
+    MessengerError,
+    MessengerPermanentError,
+    MessengerTransientError,
     MessengerChannelRef,
     MessengerChannelStatus,
     MessengerQrCode,
@@ -13,11 +16,19 @@ from app.messengers.base import (
 )
 
 
-class OpenWaAdapterError(Exception):
+class OpenWaAdapterError(MessengerError):
     pass
 
 
-class OpenWaConfigError(OpenWaAdapterError):
+class OpenWaConfigError(OpenWaAdapterError, MessengerPermanentError):
+    pass
+
+
+class OpenWaPermanentError(OpenWaAdapterError, MessengerPermanentError):
+    pass
+
+
+class OpenWaTransientError(OpenWaAdapterError, MessengerTransientError):
     pass
 
 
@@ -97,7 +108,7 @@ class OpenWaMessengerAdapter:
             raise OpenWaConfigError("OPENWA_DEFAULT_SESSION_ID is required to send messages")
 
         if chat_id is None:
-            raise OpenWaAdapterError("chat_id is required to send messages through OpenWA")
+            raise OpenWaPermanentError("chat_id is required to send messages through OpenWA")
 
         response = self._request(
             method="POST",
@@ -138,11 +149,16 @@ class OpenWaMessengerAdapter:
                 raw_body = response.read().decode("utf-8")
         except HTTPError as exc:
             error_body = exc.read().decode("utf-8", errors="replace")
-            raise OpenWaAdapterError(
+            error_class = (
+                OpenWaTransientError
+                if exc.code in {408, 409, 429} or exc.code >= 500
+                else OpenWaPermanentError
+            )
+            raise error_class(
                 f"OpenWA request failed: status={exc.code} body={error_body}"
             ) from exc
         except URLError as exc:
-            raise OpenWaAdapterError(f"OpenWA is unavailable: {exc.reason}") from exc
+            raise OpenWaTransientError(f"OpenWA is unavailable: {exc.reason}") from exc
 
         if not raw_body:
             return {}

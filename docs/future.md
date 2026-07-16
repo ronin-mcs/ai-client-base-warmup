@@ -116,3 +116,21 @@ Why:
 ```text
 Python-level deduplication is useful for MVP, but DB-level constraint is safer under retries/races.
 ```
+
+## LLM failure notifications and recovery UI
+
+Базовая graceful-обработка LLM ошибок реализована: постоянные ошибки переводят
+warmup в `failed`, временные получают Celery retry с backoff, а причина и число
+попыток сохраняются в `warmups`.
+
+Позже нужно добавить:
+
+```text
+1. Notification для администратора после permanent failure или исчерпания retry.
+2. API/UI со списком failed warmups и last_error.
+3. Действие «исправить конфигурацию и повторить», которое безопасно переводит
+   warmup из failed обратно в active + idle.
+4. Метрики по типам LLM ошибок, retry и exhausted retries.
+5. Circuit breaker на уровне provider-а, чтобы при общей проблеме с ключом или
+   billing не ставить в failed тысячи warmups одновременно.
+```

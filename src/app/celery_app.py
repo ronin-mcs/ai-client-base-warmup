@@ -1,6 +1,9 @@
 import os
 
 from celery import Celery
+from celery.signals import worker_init
+
+from app.services.phone_security import validate_phone_security_config
 
 
 DEFAULT_CELERY_BROKER_URL = "amqp://guest:guest@localhost:5672//"
@@ -32,3 +35,8 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_default_queue="warmups",
 )
+
+
+@worker_init.connect
+def validate_worker_config(**_: object) -> None:
+    validate_phone_security_config()

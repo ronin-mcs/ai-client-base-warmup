@@ -517,6 +517,9 @@ business_status   active / needs_operator / paused / completed / failed / cancel
 processing_status idle / queued / processing, index
 processing_token  string, nullable, index
 locked_until      datetime, nullable, index
+processing_attempts integer, default 0
+last_error        text, nullable
+last_error_at     datetime, nullable
 last_updated      datetime
 ```
 
@@ -608,6 +611,16 @@ processing
 `processing_token` хранит UUID claim-а. Celery task получает `warmup_id + processing_token` и перед работой проверяет, что token в БД всё ещё совпадает. Это защищает от старых/дублирующихся задач.
 
 `locked_until` хранит время, до которого claim считается живым. Если worker умер, lock не остаётся вечным: после `locked_until` Scheduler Worker может попробовать забрать warmup заново.
+
+`processing_attempts` считает попытки обработки текущего claim-а. При новом
+claim scheduler сбрасывает счётчик в `0`, а AI worker увеличивает его при
+переходе `queued -> processing`.
+
+`last_error` и `last_error_at` хранят последнюю контролируемую ошибку LLM.
+Постоянная ошибка переводит warmup в `business_status = failed`, очищает
+processing token/lock и исключает автоматический повтор scheduler-ом. При
+временной ошибке warmup возвращается в `processing_status = queued` с тем же
+token и ожидает Celery retry.
 
 Примеры нормальных сочетаний:
 

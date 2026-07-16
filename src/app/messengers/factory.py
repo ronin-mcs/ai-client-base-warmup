@@ -1,11 +1,11 @@
 import os
 
-from app.messengers.base import MessengerAdapter
+from app.messengers.base import MessengerAdapter, MessengerPermanentError
 from app.messengers.dummy_adapter import DummyMessengerAdapter
 from app.messengers.openwa_adapter import OpenWaMessengerAdapter
 
 
-class MessengerAdapterConfigError(ValueError):
+class MessengerAdapterConfigError(MessengerPermanentError, ValueError):
     pass
 
 

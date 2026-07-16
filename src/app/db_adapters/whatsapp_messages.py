@@ -74,6 +74,60 @@ class WhatsappMessageDbAdapter:
         outbox_message.status = OutboxMessageStatus.FAILED
         outbox_message.last_error = error_message
 
+    def mark_outbox_pending(self, outbox_message: OutboxMessageQueue, error_message: str) -> None:
+        outbox_message.status = OutboxMessageStatus.PENDING
+        outbox_message.last_error = error_message
+
+    def mark_send_failed(
+        self,
+        *,
+        outbox_message_id: int,
+        error_message: str,
+    ) -> bool:
+        outbox_message = self.get_outbox_message(outbox_message_id)
+        if outbox_message is None:
+            return False
+
+        self.mark_outbox_failed(outbox_message, error_message)
+        try:
+            payload = self.parse_payload(outbox_message)
+            warmup_id = int(payload["warmup_id"])
+            processing_token = str(payload.get("processing_token") or "")
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            self.db.commit()
+            return True
+
+        warmup = self.get_warmup(warmup_id)
+        if warmup is not None and self.is_warmup_processing_token_current(
+            warmup=warmup,
+            processing_token=processing_token,
+        ):
+            warmup.business_status = WarmupBusinessStatus.FAILED
+            warmup.processing_status = WarmupProcessingStatus.IDLE
+            warmup.processing_token = None
+            warmup.locked_until = None
+            warmup.last_error = error_message
+            warmup.last_error_at = datetime.utcnow()
+            warmup.last_updated = datetime.utcnow()
+
+        self.db.commit()
+        return True
+
+    def mark_send_retry(
+        self,
+        *,
+        outbox_message_id: int,
+        error_message: str,
+    ) -> int | None:
+        outbox_message = self.get_outbox_message(outbox_message_id)
+        if outbox_message is None:
+            return None
+
+        self.mark_outbox_pending(outbox_message, error_message)
+        attempts = outbox_message.attempts
+        self.db.commit()
+        return attempts
+
     def get_next_touch(self, *, offer_id: int, current_order: int) -> Touch | None:
         return self.db.scalar(
             select(Touch)
